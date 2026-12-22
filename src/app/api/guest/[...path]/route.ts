@@ -1,4 +1,7 @@
+import { cleanBookingCode } from "@/lib/codes";
+import { guestAccessView, guestAutomationView, guestStayView, guestTourView } from "@/lib/guestView";
 import { cleanMultiline, cleanText, fail, json } from "@/lib/http";
+import { enforceRateLimit } from "@/lib/rateLimit";
 import {
   cancelReservationByCode,
   createReservation,
@@ -117,27 +120,29 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
     }
 
     if (path[0] === "lookup") {
-      const code = cleanText(url.searchParams.get("code"), 20);
+      await enforceRateLimit(request, "guest-lookup", 12, 15 * 60 * 1000);
+      const code = cleanBookingCode(url.searchParams.get("code"));
       if (!code) return json({ error: "Enter a confirmation code" }, 400);
       const reservation = await lookupReservation(code);
       if (reservation) {
         const access = await accessForReservation(reservation);
-        return json({ reservation, access, kind: "stay" });
+        return json({ reservation: guestStayView(reservation), access: guestAccessView(access), kind: "stay" });
       }
       const tour = await lookupTour(code);
-      if (tour) return json({ reservation: tour, kind: "tour" });
+      if (tour) return json({ reservation: guestTourView(tour), kind: "tour" });
       const overflow = await lookupOverflow(code);
       if (overflow) return json({ reservation: overflow, kind: "overflow" });
       return json({ error: "No booking found for that code" }, 404);
     }
 
     if (path[0] === "automation") {
-      const code = cleanText(url.searchParams.get("code"), 20);
+      await enforceRateLimit(request, "guest-automation", 12, 15 * 60 * 1000);
+      const code = cleanBookingCode(url.searchParams.get("code"));
       if (!code) return json({ error: "Enter a confirmation code" }, 400);
       const { getAutomationRun, syncStayAutomation, syncTourAutomation } = await import("@/lib/automations");
       const run = (await getAutomationRun(code)) ?? (await syncStayAutomation(code)) ?? (await syncTourAutomation(code));
       if (!run) return json({ error: "No automation run for that booking" }, 404);
-      return json({ run });
+      return json({ run: guestAutomationView(run) });
     }
 
     if (path[0] === "tour") {
@@ -187,21 +192,28 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
       const access = await accessForReservation(reservation);
       const { syncStayAutomation } = await import("@/lib/automations");
       const automation = await syncStayAutomation(reservation.confirmation_code);
-      return json({ reservation, access, automation }, 201);
+      return json({
+        reservation: guestStayView(reservation),
+        access: guestAccessView(access),
+        automation: automation ? guestAutomationView(automation) : null,
+      }, 201);
     }
 
     if (path[0] === "cancel") {
-      const reservation = await cancelReservationByCode(cleanText(body.code, 20));
-      return json({ reservation });
+      await enforceRateLimit(request, "guest-cancel", 8, 15 * 60 * 1000);
+      const reservation = await cancelReservationByCode(cleanBookingCode(body.code));
+      return json({ reservation: guestStayView(reservation) });
     }
 
     if (path[0] === "checkout") {
-      const reservation = await guestCheckout(cleanText(body.code, 20));
-      return json({ reservation });
+      await enforceRateLimit(request, "guest-checkout", 8, 15 * 60 * 1000);
+      const reservation = await guestCheckout(cleanBookingCode(body.code));
+      return json({ reservation: guestStayView(reservation) });
     }
 
     if (path[0] === "face") {
-      const reservation = await lookupReservation(cleanText(body.code, 20));
+      await enforceRateLimit(request, "guest-face", 8, 15 * 60 * 1000);
+      const reservation = await lookupReservation(cleanBookingCode(body.code));
       if (!reservation) return json({ error: "No booking found for that code" }, 404);
       await setFaceEnrollment(reservation.id, Boolean(body.enrolled));
       return json({ ok: true, face_enrolled: Boolean(body.enrolled) });
@@ -225,7 +237,7 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
         roomPreferences: cleanText(body.roomPreferences, 200),
         marketingOptIn: Boolean(body.marketingOptIn),
       });
-      return json({ reservation }, 201);
+      return json({ reservation: guestTourView(reservation) }, 201);
     }
 
     if (path[0] === "overflow") {

@@ -1,3 +1,4 @@
+import { requireIdentity } from "../../../../../cursor/identity";
 import { addDays, isISODate, todayISO } from "@/lib/dates";
 import { cleanMultiline, cleanText, fail, json } from "@/lib/http";
 import {
@@ -40,6 +41,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
+    const identity = await requireIdentity(request);
+    if (identity instanceof Response) return identity;
     const { path } = await context.params;
     const url = new URL(request.url);
 
@@ -112,6 +115,8 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
 
 export async function POST(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
+    const identity = await requireIdentity(request);
+    if (identity instanceof Response) return identity;
     const { path } = await context.params;
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
@@ -216,6 +221,8 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
 
 export async function PATCH(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
+    const identity = await requireIdentity(request);
+    if (identity instanceof Response) return identity;
     const { path } = await context.params;
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
@@ -319,8 +326,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ path:
   }
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ path: string[] }> }) {
+export async function DELETE(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
+    const identity = await requireIdentity(request);
+    if (identity instanceof Response) return identity;
     const { path } = await context.params;
     if (path[0] === "blocks" && path[1]) {
       await deleteBlock(Number(path[1]));

@@ -7,7 +7,8 @@ export function json(data: unknown, status = 200) {
 
 export function fail(error: unknown, status = 400) {
   const message = error instanceof Error ? error.message : "Something went wrong";
-  return json({ error: message }, status);
+  const nextStatus = message.startsWith("Too many attempts") ? 429 : status;
+  return json({ error: message }, nextStatus);
 }
 
 export function cleanText(value: unknown, max: number): string {

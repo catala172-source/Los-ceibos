@@ -70,7 +70,7 @@ export default function MyBookingPage() {
       <form onSubmit={lookup} className="card mt-6 p-5 flex flex-col sm:flex-row gap-3">
         <label className="field flex-1">
           {t("code")}
-          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="LC-TOUR8" required />
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="LC-…" required />
         </label>
         <button className="btn btn-primary sm:self-end" type="submit">{t("lookup")}</button>
       </form>

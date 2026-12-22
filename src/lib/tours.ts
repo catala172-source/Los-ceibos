@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { sql } from "./db";
+import { makeBookingCode } from "./codes";
 import { isISODate, todayISO } from "./dates";
 import { num } from "./money";
 
@@ -110,7 +110,7 @@ export async function createTourReservation(input: {
   if (!isISODate(input.startDate) || input.startDate < todayISO()) throw new Error("Choose a future start date");
   if (input.groupSize < 1 || input.groupSize > 8) throw new Error("Group size must be between 1 and 8");
   const total = tour.price_per_guest * input.groupSize;
-  let code = `LC-${randomBytes(3).toString("hex").toUpperCase()}`;
+  let code = makeBookingCode("LC");
   const rows = await sql<Record<string, unknown>>(
     `insert into tour_reservations (
       tour_id, confirmation_code, guest_name, guest_email, guest_phone, guest_origin, start_date, group_size, total, status, notes

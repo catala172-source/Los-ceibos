@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { sql, withTransaction } from "./db";
+import { makeBookingCode } from "./codes";
 import { addDays, isISODate, nightsBetween, rangesOverlap, todayISO } from "./dates";
 import { asStringArray, num } from "./money";
 import { quoteStay } from "./pricing";
@@ -284,7 +284,7 @@ export async function getQuote(roomId: number, checkIn: string, checkOut: string
 }
 
 function makeCode(): string {
-  return `LC-${randomBytes(3).toString("hex").toUpperCase()}`;
+  return makeBookingCode("LC");
 }
 
 export async function createReservation(input: {

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { makeBookingCode } from "./codes";
 import { sql } from "./db";
 import { isISODate, nightsBetween } from "./dates";
 import { num } from "./money";
@@ -103,7 +103,7 @@ export async function createOverflowReferral(
   }
   const nights = Math.max(1, nightsBetween(input.checkIn, input.checkOut));
   const total = option.nightly_rate * nights;
-  const code = `OV-${randomBytes(3).toString("hex").toUpperCase()}`;
+  const code = makeBookingCode("OV");
   const inserted = await sql<Record<string, unknown>>(
     `insert into overflow_referrals (
       inventory_id, confirmation_code, guest_name, guest_email, guest_phone, guest_origin,

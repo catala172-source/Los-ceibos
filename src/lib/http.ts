@@ -1,0 +1,25 @@
+export function json(data: unknown, status = 200) {
+  return Response.json(data, {
+    status,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+export function fail(error: unknown, status = 400) {
+  const message = error instanceof Error ? error.message : "Something went wrong";
+  return json({ error: message }, status);
+}
+
+export function cleanText(value: unknown, max: number): string {
+  return String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+export function cleanMultiline(value: unknown, max: number): string {
+  return String(value ?? "")
+    .replace(/\r/g, "")
+    .trim()
+    .slice(0, max);
+}

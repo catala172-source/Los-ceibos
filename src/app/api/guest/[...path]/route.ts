@@ -1,6 +1,6 @@
 import { cleanBookingCode } from "@/lib/codes";
-import { guestAccessView, guestAutomationView, guestStayView, guestTourView } from "@/lib/guestView";
-import { cleanMultiline, cleanText, fail, json } from "@/lib/http";
+import { guestAccessView, guestAutomationView, guestStayView, guestTourView, publicRoomView } from "@/lib/guestView";
+import { cleanEmail, cleanMultiline, cleanText, fail, json } from "@/lib/http";
 import { enforceRateLimit } from "@/lib/rateLimit";
 import {
   cancelReservationByCode,
@@ -39,7 +39,7 @@ function interestsOf(value: unknown) {
 function profileFrom(body: Record<string, unknown>) {
   return {
     name: cleanText(body.guestName ?? body.name, 80),
-    email: cleanText(body.guestEmail ?? body.email, 120),
+    email: cleanEmail(body.guestEmail ?? body.email),
     phone: cleanText(body.guestPhone ?? body.phone, 40),
     whatsapp: cleanText(body.whatsapp, 40),
     nationality: cleanText(body.nationality, 80),
@@ -82,7 +82,12 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
           overflow = await listOverflowOptions(checkIn, checkOut);
         }
       }
-      return json({ ...data, overflow, orlandoFull });
+      return json({
+        ...data,
+        results: data.results.map((item) => ({ ...item, room: publicRoomView(item.room) })),
+        overflow,
+        orlandoFull,
+      });
     }
 
     if (path[0] === "overflow") {
@@ -98,7 +103,7 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
       const property = await getPropertyBySlug(path[1]);
       if (!property) return json({ error: "Property not found" }, 404);
       const rooms = await listRooms({ propertyId: property.id });
-      return json({ property, rooms });
+      return json({ property, rooms: rooms.map(publicRoomView) });
     }
 
     if (path[0] === "rooms" && path[1] && path[2] === "availability") {
@@ -116,21 +121,22 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
         listSeasonal(room.id),
         occupiedRanges(room.id),
       ]);
-      return json({ room, property, reviews, seasonal, ranges });
+      return json({ room: publicRoomView(room), property, reviews, seasonal, ranges });
     }
 
     if (path[0] === "lookup") {
       await enforceRateLimit(request, "guest-lookup", 12, 15 * 60 * 1000);
       const code = cleanBookingCode(url.searchParams.get("code"));
+      const email = cleanEmail(url.searchParams.get("email"));
       if (!code) return json({ error: "Enter a confirmation code" }, 400);
-      const reservation = await lookupReservation(code);
+      const reservation = await lookupReservation(code, email);
       if (reservation) {
         const access = await accessForReservation(reservation);
         return json({ reservation: guestStayView(reservation), access: guestAccessView(access), kind: "stay" });
       }
-      const tour = await lookupTour(code);
+      const tour = await lookupTour(code, email);
       if (tour) return json({ reservation: guestTourView(tour), kind: "tour" });
-      const overflow = await lookupOverflow(code);
+      const overflow = await lookupOverflow(code, email);
       if (overflow) return json({ reservation: overflow, kind: "overflow" });
       return json({ error: "No booking found for that code" }, 404);
     }
@@ -138,9 +144,13 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
     if (path[0] === "automation") {
       await enforceRateLimit(request, "guest-automation", 12, 15 * 60 * 1000);
       const code = cleanBookingCode(url.searchParams.get("code"));
+      const email = cleanEmail(url.searchParams.get("email"));
       if (!code) return json({ error: "Enter a confirmation code" }, 400);
+      const stay = await lookupReservation(code, email);
+      const tour = stay ? null : await lookupTour(code, email);
+      if (!stay && !tour) return json({ error: "No booking found for that code" }, 404);
       const { getAutomationRun, syncStayAutomation, syncTourAutomation } = await import("@/lib/automations");
-      const run = (await getAutomationRun(code)) ?? (await syncStayAutomation(code)) ?? (await syncTourAutomation(code));
+      const run = (await getAutomationRun(code)) ?? (stay ? await syncStayAutomation(code) : await syncTourAutomation(code));
       if (!run) return json({ error: "No automation run for that booking" }, 404);
       return json({ run: guestAutomationView(run) });
     }
@@ -152,11 +162,16 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
     }
 
     if (path[0] === "meta") {
-      return json({ properties: await listProperties(), rooms: await listRooms({ activeOnly: true }) });
+      return json({
+        properties: await listProperties(),
+        rooms: (await listRooms({ activeOnly: true })).map(publicRoomView),
+      });
     }
 
     return json({ error: "Not found" }, 404);
   } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "Enter a valid email" || message.startsWith("Too many attempts")) return fail(error);
     return fail(error, 500);
   }
 }
@@ -177,10 +192,11 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
     }
 
     if (path[0] === "reservations") {
+      await enforceRateLimit(request, "guest-reserve", 10, 15 * 60 * 1000);
       const reservation = await createReservation({
         roomId: Number(body.roomId),
         guestName: cleanText(body.guestName, 80),
-        guestEmail: cleanText(body.guestEmail, 120),
+        guestEmail: cleanEmail(body.guestEmail),
         guestPhone: cleanText(body.guestPhone, 40),
         guests: Number(body.guests || 1),
         checkIn: String(body.checkIn ?? ""),
@@ -201,28 +217,29 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
 
     if (path[0] === "cancel") {
       await enforceRateLimit(request, "guest-cancel", 8, 15 * 60 * 1000);
-      const reservation = await cancelReservationByCode(cleanBookingCode(body.code));
+      const reservation = await cancelReservationByCode(cleanBookingCode(body.code), cleanEmail(body.email));
       return json({ reservation: guestStayView(reservation) });
     }
 
     if (path[0] === "checkout") {
       await enforceRateLimit(request, "guest-checkout", 8, 15 * 60 * 1000);
-      const reservation = await guestCheckout(cleanBookingCode(body.code));
+      const reservation = await guestCheckout(cleanBookingCode(body.code), cleanEmail(body.email));
       return json({ reservation: guestStayView(reservation) });
     }
 
     if (path[0] === "face") {
       await enforceRateLimit(request, "guest-face", 8, 15 * 60 * 1000);
-      const reservation = await lookupReservation(cleanBookingCode(body.code));
+      const reservation = await lookupReservation(cleanBookingCode(body.code), cleanEmail(body.email));
       if (!reservation) return json({ error: "No booking found for that code" }, 404);
       await setFaceEnrollment(reservation.id, Boolean(body.enrolled));
       return json({ ok: true, face_enrolled: Boolean(body.enrolled) });
     }
 
     if (path[0] === "tour") {
+      await enforceRateLimit(request, "guest-tour", 8, 15 * 60 * 1000);
       const reservation = await createTourReservation({
         guestName: cleanText(body.guestName, 80),
-        guestEmail: cleanText(body.guestEmail, 120),
+        guestEmail: cleanEmail(body.guestEmail),
         guestPhone: cleanText(body.guestPhone, 40),
         guestOrigin: cleanText(body.guestOrigin, 40) || "us",
         startDate: String(body.startDate ?? ""),
@@ -241,6 +258,7 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
     }
 
     if (path[0] === "overflow") {
+      await enforceRateLimit(request, "guest-overflow", 8, 15 * 60 * 1000);
       const profile = profileFrom(body);
       const referral = await createOverflowReferral({
         ...profile,
@@ -254,9 +272,10 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
     }
 
     if (path[0] === "host-application") {
+      await enforceRateLimit(request, "guest-host-application", 6, 15 * 60 * 1000);
       const application = await submitHostApplication({
         name: cleanText(body.name, 80),
-        email: cleanText(body.email, 120),
+        email: cleanEmail(body.email),
         phone: cleanText(body.phone, 40),
         whatsapp: cleanText(body.whatsapp, 40),
         city: cleanText(body.city, 80),
@@ -267,7 +286,7 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
         availabilityNotes: cleanMultiline(body.availabilityNotes, 800),
         preferredLanguage: body.preferredLanguage === "es" ? "es" : "en",
       });
-      return json({ application }, 201);
+      return json({ application: { id: application.id, property_name: application.property_name, status: application.status } }, 201);
     }
 
     if (path[0] === "concierge") {
@@ -276,9 +295,10 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
     }
 
     if (path[0] === "escalate") {
+      await enforceRateLimit(request, "guest-escalate", 8, 15 * 60 * 1000);
       await escalateToHost({
         name: cleanText(body.name, 80),
-        email: cleanText(body.email, 120),
+        email: cleanEmail(body.email),
         locale: body.locale === "es" ? "es" : "en",
         message: cleanMultiline(body.message, 800),
       });

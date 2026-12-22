@@ -161,12 +161,13 @@ export async function listOverflowReferrals() {
   }));
 }
 
-export async function lookupOverflow(code: string) {
+export async function lookupOverflow(code: string, email?: string) {
   const rows = await sql<Record<string, unknown>>(
     `select r.*, r.check_in::text as check_in, r.check_out::text as check_out, i.name as inventory_name
      from overflow_referrals r join overflow_inventory i on i.id = r.inventory_id
-     where upper(r.confirmation_code) = upper($1)`,
-    [code.trim()],
+     where upper(r.confirmation_code) = upper($1)
+       and ($2 = '' or lower(r.guest_email) = lower($2))`,
+    [code.trim(), email?.trim() ?? ""],
   );
   if (!rows[0]) return null;
   return {

@@ -397,15 +397,16 @@ async function ensureTurnover(
   }
 }
 
-export async function lookupReservation(code: string): Promise<Reservation | null> {
+export async function lookupReservation(code: string, email?: string): Promise<Reservation | null> {
   const rows = await sql<Record<string, unknown>>(
     `select res.*, res.check_in::text as check_in, res.check_out::text as check_out,
             r.name as room_name, r.check_in_instructions, p.name as property_name
      from reservations res
      join rooms r on r.id = res.room_id
      join properties p on p.id = r.property_id
-     where upper(res.confirmation_code) = upper($1)`,
-    [code.trim()],
+     where upper(res.confirmation_code) = upper($1)
+       and ($2 = '' or lower(res.guest_email) = lower($2))`,
+    [code.trim(), email?.trim() ?? ""],
   );
   if (!rows[0]) return null;
   const reservation = mapReservation(rows[0]);
@@ -415,8 +416,8 @@ export async function lookupReservation(code: string): Promise<Reservation | nul
   return reservation;
 }
 
-export async function cancelReservationByCode(code: string): Promise<Reservation> {
-  const reservation = await lookupReservation(code);
+export async function cancelReservationByCode(code: string, email?: string): Promise<Reservation> {
+  const reservation = await lookupReservation(code, email);
   if (!reservation) throw new Error("No booking found for that code");
   if (reservation.status === "canceled") return reservation;
   if (reservation.status === "checked_in" || reservation.status === "checked_out" || reservation.status === "completed") {
@@ -488,8 +489,8 @@ export async function updateReservation(
   return updated;
 }
 
-export async function guestCheckout(code: string): Promise<Reservation> {
-  const reservation = await lookupReservation(code);
+export async function guestCheckout(code: string, email?: string): Promise<Reservation> {
+  const reservation = await lookupReservation(code, email);
   if (!reservation) throw new Error("No booking found for that code");
   if (reservation.status !== "checked_in" && reservation.status !== "confirmed") {
     throw new Error("This stay is not ready for checkout");
@@ -538,7 +539,10 @@ export async function createProperty(input: Partial<Property> & { name: string }
 export async function updateProperty(id: number, input: Partial<Property>): Promise<Property> {
   const current = await getPropertyById(id);
   if (!current) throw new Error("Property not found");
-  const next = { ...current, ...input };
+  const next = { ...current };
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== undefined) (next as Record<string, unknown>)[key] = value;
+  }
   const rows = await sql<Record<string, unknown>>(
     `update properties set
       name=$2, property_type=$3, tagline=$4, description=$5, address=$6, city=$7, region=$8, country=$9,
@@ -607,7 +611,10 @@ export async function createRoom(input: Partial<Room> & { property_id: number; n
 export async function updateRoom(id: number, input: Partial<Room>): Promise<Room> {
   const current = await getRoom(id);
   if (!current) throw new Error("Room not found");
-  const next = { ...current, ...input };
+  const next = { ...current };
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== undefined) (next as Record<string, unknown>)[key] = value;
+  }
   await sql(
     `update rooms set
       name=$2, room_type=$3, status=$4, description=$5, bed_setup=$6, bedrooms=$7, bathrooms=$8, max_guests=$9,

@@ -1,5 +1,10 @@
-import type { Reservation } from "./types";
+import type { Reservation, Room } from "./types";
 import type { AutomationRun } from "./automations";
+
+export function publicRoomView(room: Room) {
+  const { check_in_instructions: _instructions, upgrade_budget: _budget, ...safe } = room;
+  return safe;
+}
 
 function redactSecrets(text: string) {
   return text

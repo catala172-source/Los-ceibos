@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import { GuestProfileFields, profilePayload } from "@/components/GuestProfileFields";
 import { api } from "@/lib/client";
+import { rememberBookingEmail } from "@/lib/guestSession";
 import { addDays, todayISO } from "@/lib/dates";
 import { money } from "@/lib/money";
 
@@ -59,6 +60,7 @@ function OverflowInner() {
           notes: form.get("notes"),
         }),
       });
+      rememberBookingEmail(String(form.get("guestEmail") || ""));
       router.push(`/booking/${data.referral.confirmation_code}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send the overflow referral");

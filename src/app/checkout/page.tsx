@@ -7,6 +7,7 @@ import { formatDisplayDate } from "@/lib/dates";
 import { money } from "@/lib/money";
 import type { Quote, Reservation, Room } from "@/lib/types";
 import { GuestProfileFields, profilePayload } from "@/components/GuestProfileFields";
+import { rememberBookingEmail } from "@/lib/guestSession";
 
 function CheckoutInner() {
   const params = useSearchParams();
@@ -53,6 +54,7 @@ function CheckoutInner() {
           specialRequests: form.get("specialRequests"),
         }),
       });
+      rememberBookingEmail(String(form.get("guestEmail") || ""));
       router.push(`/booking/${data.reservation.confirmation_code}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not complete the booking");

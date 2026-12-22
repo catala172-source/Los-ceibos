@@ -77,12 +77,13 @@ export async function listTourReservations() {
   return rows.map(mapTourReservation);
 }
 
-export async function lookupTour(code: string) {
+export async function lookupTour(code: string, email?: string) {
   const rows = await sql<Record<string, unknown>>(
     `select t.*, t.start_date::text as start_date, p.name as tour_name
      from tour_reservations t join tour_products p on p.id = t.tour_id
-     where upper(t.confirmation_code) = upper($1)`,
-    [code.trim()],
+     where upper(t.confirmation_code) = upper($1)
+       and ($2 = '' or lower(t.guest_email) = lower($2))`,
+    [code.trim(), email?.trim() ?? ""],
   );
   return rows[0] ? mapTourReservation(rows[0]) : null;
 }

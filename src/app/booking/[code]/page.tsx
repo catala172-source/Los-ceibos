@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { AutomationChain, type ChainRun } from "@/components/AutomationChain";
 import { StatusPill } from "@/components/StatusPill";
 import { api } from "@/lib/client";
 import { formatDisplayDate } from "@/lib/dates";
+import { recalledBookingEmail, rememberBookingEmail } from "@/lib/guestSession";
 import { useLocale } from "@/lib/i18n";
 import { money } from "@/lib/money";
 import type { Reservation } from "@/lib/types";
@@ -14,22 +15,64 @@ import type { Reservation } from "@/lib/types";
 export default function BookingPage() {
   const { code } = useParams<{ code: string }>();
   const { t } = useLocale();
+  const [email, setEmail] = useState("");
   const [reservation, setReservation] = useState<Reservation | null>(null);
   const [kind, setKind] = useState("stay");
   const [error, setError] = useState("");
   const [run, setRun] = useState<ChainRun | null>(null);
+  const [needsEmail, setNeedsEmail] = useState(false);
+
+  async function load(nextEmail: string) {
+    const query = `code=${encodeURIComponent(code)}&email=${encodeURIComponent(nextEmail)}`;
+    const data = await api<{ reservation: Reservation; kind: string }>(`/api/guest/lookup?${query}`);
+    setReservation(data.reservation);
+    setKind(data.kind);
+    setNeedsEmail(false);
+    setError("");
+    api<{ run: ChainRun }>(`/api/guest/automation?${query}`)
+      .then((payload) => setRun(payload.run))
+      .catch(() => undefined);
+  }
 
   useEffect(() => {
-    api<{ reservation: Reservation; kind: string }>(`/api/guest/lookup?code=${encodeURIComponent(code)}`)
-      .then((data) => {
-        setReservation(data.reservation);
-        setKind(data.kind);
-      })
-      .catch((err: Error) => setError(err.message));
-    api<{ run: ChainRun }>(`/api/guest/automation?code=${encodeURIComponent(code)}`)
-      .then((data) => setRun(data.run))
-      .catch(() => undefined);
+    const stored = recalledBookingEmail();
+    if (!stored) {
+      setNeedsEmail(true);
+      return;
+    }
+    setEmail(stored);
+    load(stored).catch((err: Error) => {
+      setNeedsEmail(true);
+      setError(err.message);
+    });
   }, [code]);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      rememberBookingEmail(email);
+      await load(email);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lookup failed");
+    }
+  }
+
+  if (needsEmail && !reservation) {
+    return (
+      <main className="shell py-16 max-w-xl">
+        <h1 className="serif text-4xl">Confirm your booking</h1>
+        <p className="muted mt-3">Enter the email used on this reservation to view the stay and door PIN.</p>
+        <form onSubmit={onSubmit} className="card mt-6 p-5 grid gap-3">
+          <label className="field">
+            Email
+            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
+          </label>
+          {error ? <p className="text-[#8d2f2f]">{error}</p> : null}
+          <button className="btn btn-primary" type="submit">{t("lookup")}</button>
+        </form>
+      </main>
+    );
+  }
 
   if (error) return <main className="shell py-16">{error}</main>;
   if (!reservation) return <main className="shell py-16">Looking up your stay…</main>;

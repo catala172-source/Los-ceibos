@@ -5,6 +5,7 @@ import { AutomationChain, type ChainRun } from "@/components/AutomationChain";
 import { StatusPill } from "@/components/StatusPill";
 import { api } from "@/lib/client";
 import { formatDisplayDate } from "@/lib/dates";
+import { rememberBookingEmail } from "@/lib/guestSession";
 import { useLocale } from "@/lib/i18n";
 import { money } from "@/lib/money";
 import type { Reservation } from "@/lib/types";
@@ -12,6 +13,7 @@ import type { Reservation } from "@/lib/types";
 export default function MyBookingPage() {
   const { t } = useLocale();
   const [code, setCode] = useState("");
+  const [email, setEmail] = useState("");
   const [reservation, setReservation] = useState<(Reservation & { start_date?: string; tour_name?: string }) | null>(null);
   const [kind, setKind] = useState("stay");
   const [error, setError] = useState("");
@@ -21,12 +23,14 @@ export default function MyBookingPage() {
     event?.preventDefault();
     setError("");
     try {
+      const query = `code=${encodeURIComponent(code)}&email=${encodeURIComponent(email)}`;
       const data = await api<{ reservation: Reservation & { start_date?: string }; kind: string }>(
-        `/api/guest/lookup?code=${encodeURIComponent(code)}`,
+        `/api/guest/lookup?${query}`,
       );
+      rememberBookingEmail(email);
       setReservation(data.reservation);
       setKind(data.kind);
-      api<{ run: ChainRun }>(`/api/guest/automation?code=${encodeURIComponent(code)}`)
+      api<{ run: ChainRun }>(`/api/guest/automation?${query}`)
         .then((chain) => setRun(chain.run))
         .catch(() => setRun(null));
     } catch (err) {
@@ -39,7 +43,7 @@ export default function MyBookingPage() {
     if (!reservation) return;
     const data = await api<{ reservation: Reservation }>("/api/guest/cancel", {
       method: "POST",
-      body: JSON.stringify({ code: reservation.confirmation_code }),
+      body: JSON.stringify({ code: reservation.confirmation_code, email }),
     });
     setReservation(data.reservation);
   }
@@ -47,7 +51,7 @@ export default function MyBookingPage() {
   async function checkout() {
     if (!reservation) return;
     try {
-      await api("/api/guest/checkout", { method: "POST", body: JSON.stringify({ code: reservation.confirmation_code }) });
+      await api("/api/guest/checkout", { method: "POST", body: JSON.stringify({ code: reservation.confirmation_code, email }) });
       await lookup();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Checkout failed");
@@ -58,7 +62,7 @@ export default function MyBookingPage() {
     if (!reservation) return;
     await api("/api/guest/face", {
       method: "POST",
-      body: JSON.stringify({ code: reservation.confirmation_code, enrolled }),
+      body: JSON.stringify({ code: reservation.confirmation_code, email, enrolled }),
     });
     await lookup();
   }
@@ -67,10 +71,14 @@ export default function MyBookingPage() {
     <main className="shell py-12 max-w-3xl">
       <p className="text-sm muted">{t("booking")}</p>
       <h1 className="serif text-5xl mt-2">{t("booking")}</h1>
-      <form onSubmit={lookup} className="card mt-6 p-5 flex flex-col sm:flex-row gap-3">
-        <label className="field flex-1">
+      <form onSubmit={lookup} className="card mt-6 p-5 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        <label className="field">
           {t("code")}
           <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="LC-…" required />
+        </label>
+        <label className="field">
+          Email
+          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
         </label>
         <button className="btn btn-primary sm:self-end" type="submit">{t("lookup")}</button>
       </form>

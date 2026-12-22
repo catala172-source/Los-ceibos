@@ -1,6 +1,6 @@
-import { requireIdentity } from "../../../../../cursor/identity";
 import { addDays, isISODate, todayISO } from "@/lib/dates";
-import { cleanMultiline, cleanText, fail, json } from "@/lib/http";
+import { requireHost } from "@/lib/hostAuth";
+import { cleanMultiline, cleanText, fail, privateJson as json } from "@/lib/http";
 import {
   addSeasonalRate,
   addUpgradeTask,
@@ -41,7 +41,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
-    const identity = await requireIdentity(request);
+    const identity = await requireHost(request);
     if (identity instanceof Response) return identity;
     const { path } = await context.params;
     const url = new URL(request.url);
@@ -115,7 +115,7 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
 
 export async function POST(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
-    const identity = await requireIdentity(request);
+    const identity = await requireHost(request);
     if (identity instanceof Response) return identity;
     const { path } = await context.params;
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
@@ -209,7 +209,7 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
     }
     if (path[0] === "automations" && path[1] === "advance") {
       const { advanceAutomation } = await import("@/lib/automations");
-      const run = await advanceAutomation(cleanText(body.code, 20));
+      const run = await advanceAutomation(cleanText(body.code, 48));
       return json({ run });
     }
 
@@ -221,17 +221,45 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
 
 export async function PATCH(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
-    const identity = await requireIdentity(request);
+    const identity = await requireHost(request);
     if (identity instanceof Response) return identity;
     const { path } = await context.params;
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (path[0] === "properties" && path[1]) {
-      const property = await updateProperty(Number(path[1]), body as Partial<Property>);
+      const property = await updateProperty(Number(path[1]), {
+        name: body.name != null ? cleanText(body.name, 120) : undefined,
+        property_type: body.property_type != null ? cleanText(body.property_type, 40) : undefined,
+        tagline: body.tagline != null ? cleanText(body.tagline, 180) : undefined,
+        description: body.description != null ? cleanMultiline(body.description, 2000) : undefined,
+        address: body.address != null ? cleanText(body.address, 160) : undefined,
+        city: body.city != null ? cleanText(body.city, 80) : undefined,
+        region: body.region != null ? cleanText(body.region, 80) : undefined,
+        country: body.country != null ? cleanText(body.country, 80) : undefined,
+        photos: Array.isArray(body.photos) ? body.photos.map(String).slice(0, 8) : undefined,
+        amenities: Array.isArray(body.amenities) ? body.amenities.map(String).slice(0, 24) : undefined,
+        house_rules: Array.isArray(body.house_rules) ? body.house_rules.map(String).slice(0, 16) : undefined,
+      });
       return json({ property });
     }
     if (path[0] === "rooms" && path[1]) {
-      const room = await updateRoom(Number(path[1]), body as Partial<Room>);
+      const room = await updateRoom(Number(path[1]), {
+        name: body.name != null ? cleanText(body.name, 80) : undefined,
+        room_type: body.room_type != null ? cleanText(body.room_type, 40) : undefined,
+        status: body.status != null ? (cleanText(body.status, 20) as Room["status"]) : undefined,
+        description: body.description != null ? cleanMultiline(body.description, 2000) : undefined,
+        bed_setup: body.bed_setup != null ? cleanText(body.bed_setup, 80) : undefined,
+        bedrooms: body.bedrooms != null ? Number(body.bedrooms) : undefined,
+        bathrooms: body.bathrooms != null ? Number(body.bathrooms) : undefined,
+        max_guests: body.max_guests != null ? Number(body.max_guests) : undefined,
+        photos: Array.isArray(body.photos) ? body.photos.map(String).slice(0, 8) : undefined,
+        amenities: Array.isArray(body.amenities) ? body.amenities.map(String).slice(0, 24) : undefined,
+        base_rate: body.base_rate != null ? Number(body.base_rate) : undefined,
+        weekend_rate: body.weekend_rate != null ? Number(body.weekend_rate) : undefined,
+        cleaning_fee: body.cleaning_fee != null ? Number(body.cleaning_fee) : undefined,
+        min_nights: body.min_nights != null ? Number(body.min_nights) : undefined,
+        check_in_instructions: body.check_in_instructions != null ? cleanMultiline(body.check_in_instructions, 1000) : undefined,
+      });
       return json({ room });
     }
     if (path[0] === "reservations" && path[1]) {
@@ -274,7 +302,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ path:
     }
     if (path[0] === "automations" && path[1] === "advance") {
       const { advanceAutomation } = await import("@/lib/automations");
-      const run = await advanceAutomation(cleanText(body.code, 20));
+      const run = await advanceAutomation(cleanText(body.code, 48));
       return json({ run });
     }
     if (path[0] === "campaigns" && path[1]) {
@@ -328,7 +356,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ path:
 
 export async function DELETE(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
-    const identity = await requireIdentity(request);
+    const identity = await requireHost(request);
     if (identity instanceof Response) return identity;
     const { path } = await context.params;
     if (path[0] === "blocks" && path[1]) {
